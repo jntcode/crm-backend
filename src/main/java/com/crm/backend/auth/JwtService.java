@@ -56,7 +56,35 @@ public class JwtService {
 
     public boolean isTokenValid(String token, UserDetails userDetails) {
         final String username = extractUsername(token);
-        return username.equals(userDetails.getUsername()) && !isTokenExpired(token);
+        if (!username.equals(userDetails.getUsername()) || isTokenExpired(token)) {
+            return false;
+        }
+        return !issuedBeforePasswordChange(token, userDetails);
+    }
+
+    /**
+     * Rejects tokens that were issued before the account's last password
+     * change — the server-side invalidation that makes "change password"
+     * actually sign every existing session out. Accounts that never changed
+     * their password (null marker) always pass.
+     */
+    private boolean issuedBeforePasswordChange(String token, UserDetails userDetails) {
+        if (!(userDetails instanceof User user) || user.getPasswordChangedAt() == null) {
+            return false;
+        }
+        Date issuedAt = extractClaim(token, Claims::getIssuedAt);
+        if (issuedAt == null) {
+            return false;
+        }
+        // JWT timestamps only carry second precision and are truncated down, so
+        // truncating the change marker the same way means: any token issued in
+        // an earlier second is rejected, while a token issued right after the
+        // change (same second) still works — no false logouts.
+        Date changedAt = Date.from(user.getPasswordChangedAt()
+                .truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+                .atZone(java.time.ZoneId.systemDefault())
+                .toInstant());
+        return issuedAt.before(changedAt);
     }
 
     private boolean isTokenExpired(String token) {

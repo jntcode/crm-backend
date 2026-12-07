@@ -9,6 +9,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -80,7 +81,72 @@ class AuthApiIntegrationTest {
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Invalid email or password"));
+    }
+
+    @Test
+    void loginWithUnknownEmailReturnsSameMessageAsWrongPassword() throws Exception {
+        // Identical response for unknown account and wrong password so the
+        // endpoint never reveals whether an address is registered.
+        String body = """
+                {"name":"Ghost","email":"ghost-%d@example.com","password":"password123"}
+                """.formatted(System.nanoTime());
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("Invalid email or password"));
+    }
+
+    @Test
+    void passwordChangeInvalidatesPreviouslyIssuedTokens() throws Exception {
+        String email = "auth-pwchange-" + System.nanoTime() + "@example.com";
+        String token = extractToken(register("PW Change", email, "password123"));
+
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+
+        // JWTs carry second precision: wait until the token's issuing second
+        // has passed so the change lands in a later second and the old token
+        // is unambiguously older than the change marker.
+        Thread.sleep(1200);
+
+        mockMvc.perform(put("/api/auth/password")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"password123\",\"newPassword\":\"brandnew123\"}"))
+                .andExpect(status().isNoContent());
+
+        // The old token must stop working immediately.
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + token))
                 .andExpect(status().isUnauthorized());
+
+        // Logging in again with the new password yields a working token.
+        String loginBody = """
+                {"email":"%s","password":"brandnew123"}
+                """.formatted(email);
+        String freshToken = extractToken(mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginBody))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        mockMvc.perform(get("/api/customers")
+                        .header("Authorization", "Bearer " + freshToken))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void googleLoginWithoutServerConfigurationReturnsClear401() throws Exception {
+        // GOOGLE_CLIENT_ID is not set in the test environment; if it ever is,
+        // verification of this fake token still fails with a 401.
+        mockMvc.perform(post("/api/auth/google")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"idToken\":\"fake-token\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").isNotEmpty());
     }
 
     @Test

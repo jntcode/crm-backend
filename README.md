@@ -63,13 +63,15 @@ never contains a shared account.
 | POST | `/api/auth/login` | Login with email/password |
 | POST | `/api/auth/register` | Register new account |
 | POST | `/api/auth/google` | Login with Google ID token |
+| POST | `/api/auth/demo` | Enter the public demo: creates or refreshes the `demo@example.com` account, seeds realistic sample data on first use, and returns a session token. No credentials required. |
 
 ### Auth (requires `Authorization: Bearer <token>`)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| PUT | `/api/auth/profile` | Update name/email (returns fresh token) |
-| PUT | `/api/auth/password` | Change password (403 if current password wrong) |
+| PUT | `/api/auth/profile` | Update name/email (returns fresh token) — 403 for demo sessions |
+| PUT | `/api/auth/password` | Change password (403 if current password wrong) — 403 for demo sessions; also invalidates previously issued tokens |
+| POST | `/api/auth/demo/reset` | Wipe and re-seed the demo account's data (demo token only) |
 
 ### Protected (requires `Authorization: Bearer <token>`)
 
@@ -150,7 +152,7 @@ CI runs `mvn clean verify` plus a Docker image build on every push/PR.
 | `DB_USERNAME` | Yes in prod | Database user |
 | `DB_PASSWORD` | Yes in prod | Database password |
 | `CORS_ALLOWED_ORIGINS` | Yes in prod | Comma-separated allowed origins |
-| `GOOGLE_CLIENT_ID` | Optional | Google OAuth 2.0 client ID for `/api/auth/google` |
+| `GOOGLE_CLIENT_ID` | Optional | Google OAuth 2.0 client ID for `/api/auth/google` (also settable as `app.google-client-id`) |
 
 The `prod` profile refuses to start when database or JWT configuration is
 missing — it never falls back to H2.

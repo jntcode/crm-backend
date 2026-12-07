@@ -3,6 +3,7 @@ package com.crm.backend.auth;
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import org.springframework.security.core.GrantedAuthority;
@@ -29,6 +30,15 @@ public class User implements UserDetails {
     @NotBlank
     @Column(nullable = false)
     private String password;
+
+    /**
+     * Moment the password last changed. Tokens issued before this instant are
+     * rejected by {@code JwtService}, so a password change invalidates every
+     * previously issued JWT. Nullable: rows created before this feature (and
+     * accounts that never change their password) keep validating normally.
+     */
+    @Column(name = "password_changed_at")
+    private LocalDateTime passwordChangedAt;
 
     public User() {
     }
@@ -70,6 +80,14 @@ public class User implements UserDetails {
 
     public void setPassword(String password) {
         this.password = password;
+    }
+
+    public LocalDateTime getPasswordChangedAt() {
+        return passwordChangedAt;
+    }
+
+    public void setPasswordChangedAt(LocalDateTime passwordChangedAt) {
+        this.passwordChangedAt = passwordChangedAt;
     }
 
     @Override
